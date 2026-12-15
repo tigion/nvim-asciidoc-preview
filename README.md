@@ -57,6 +57,33 @@ The plugin allows optionally using the local installed Asciidoctor tools.
 
 ## Installation
 
+### [vim.pack]
+
+[vim.pack]: https://neovim.io/doc/user/pack/#vim.pack
+
+Requires Neovim >= 0.12
+
+```lua
+-- Build server after install or update nvim-asciidoc-preview
+vim.api.nvim_create_autocmd('PackChanged', {
+  callback = function(ev)
+    local name, kind = ev.data.spec.name, ev.data.kind
+    if name == 'nvim-asciidoc-preview' and (kind == 'install' or kind == 'update') then
+      if not ev.data.active then vim.cmd.packadd('nvim-asciidoc-preview') end
+      vim.system({ 'npm', 'install', '--omit=dev', '--no-save' }, { cwd = ev.data.path .. '/server' }):wait()
+    end
+  end,
+})
+
+vim.pack.add({
+  'https://github.com/tigion/nvim-asciidoc-preview',
+})
+
+require('asciidoc-preview').setup({
+  -- Add user configuration here
+})
+```
+
 ### [lazy.nvim]
 
 [lazy.nvim]: https://github.com/folke/lazy.nvim
