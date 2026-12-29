@@ -23,6 +23,9 @@ const config = {
   // Determines whether the web browser should be opened
   openBrowser: false,
 
+  // Only accept unsaved buffer text when live preview is enabled.
+  live: false,
+
   // Use Asciidoctor configuration files. Only supported for converter "js".
   useAsciidoctorConfigs: false,
 };
@@ -31,6 +34,12 @@ const config = {
 const preview = {
   // The filepath of the file to be previewed
   filepath: "",
+
+  // Undefined means read from disk. An empty string is an empty buffer.
+  content: undefined,
+
+  // Clients use this to detect edits missed during a page reload.
+  revision: 0,
 
   // Determines the preview position
   // `-1`    - Keep current scroll position (current)

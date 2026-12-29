@@ -4,7 +4,6 @@
 const express = require("express");
 const app = express();
 app.use(express.static("public"));
-app.use(express.json());
 
 // modules
 const parseArgs = require("node:util").parseArgs;
@@ -24,6 +23,7 @@ const args = parseArgs({
     cachedir: { type: "string" },
     file: { type: "string" },
     "open-browser": { type: "boolean" },
+    live: { type: "boolean" },
   },
 });
 
@@ -45,6 +45,11 @@ if (helper.isValidFile(args.values.file, data.config.asciidoc.extensions)) {
 if (args.values["open-browser"]) {
   data.config.openBrowser = true;
 }
+if (args.values.live) {
+  data.config.live = true;
+  app.use("/api/preview", express.json({ limit: "10mb" }));
+}
+app.use(express.json());
 console.log(data.config);
 
 // route website: '/'

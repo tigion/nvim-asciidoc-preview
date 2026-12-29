@@ -52,7 +52,8 @@ function M.start()
     notify.info('The preview server is already running.')
   else
     -- print('AsciiDocPreview: Starting ...')
-    os.execute(commands.start) -- start server
+    local live = config.options.preview.refresh == config.REFRESHES.LIVE
+    os.execute(commands.start .. (live and ' --live' or ''))
     vim.wait(5000, M.is_running) -- Give server some time to start
 
     -- NOTE: With `io.popen()` nvim hangs sometimes
@@ -66,30 +67,69 @@ function M.start()
   end
 end
 
----Stops the server.
-function M.stop() exec_command(commands.post_stop) end
+-- Keep only the most recent update while a previous request is in flight.
+local sending = false
+local pending
 
----Sends the options to the server.
-function M.send_options()
-  local converter = config.options.server.converter
-  local use_asciidoctor_configs = config.options.preview.use_asciidoctor_configs
-  local opts = {
-    '"converter": "' .. converter .. '"',
-    '"use_asciidoctor_configs": ' .. (use_asciidoctor_configs == true and 'true' or 'false'),
-  }
-  local json = '\'{ "options": { ' .. table.concat(opts, ', ') .. " } }'"
-  local cmd = commands.put_options .. ' -H "Content-Type: application/json"' .. ' -d ' .. json
-  exec_command(cmd)
+---Stops the server.
+function M.stop()
+  pending = nil
+  exec_command(commands.post_stop)
 end
 
----Sends the filepath and position to the server.
+-- Send the JSON via stdin so document text is never a shell argument.
+local function put_json(endpoint, body, on_exit)
+  return vim.system({
+    'curl',
+    '-sf',
+    '--max-time',
+    '10',
+    '--write-out',
+    '%{http_code}',
+    '-X',
+    'PUT',
+    config.server.url .. endpoint,
+    '-H',
+    'Content-Type: application/json',
+    '--data-binary',
+    '@-',
+  }, { stdin = vim.json.encode(body) }, on_exit)
+end
+
+---Apply the converter settings before sending the first preview.
+function M.send_options()
+  local options = {
+    converter = config.options.server.converter,
+    use_asciidoctor_configs = config.options.preview.use_asciidoctor_configs == true,
+  }
+  local result = put_json('/api/options', { options = options }):wait()
+  if result.code ~= 0 then notify.warn('Failed to set the preview options.', { show_check_health = true }) end
+end
+
+local function send_pending()
+  local body = pending
+  pending = nil
+  sending = true
+  put_json('/api/preview', body, vim.schedule_wrap(function(result)
+    sending = false
+    if result.code ~= 0 and vim.g.tigion_asciidocPreview_isStarted then
+      if result.stdout == '413' then
+        notify.warn('Live preview exceeds the 10 MiB request limit. Save the document to refresh the preview.')
+      else
+        notify.warn('Failed to send the preview to the server.', { show_check_health = true })
+      end
+    end
+    if pending then send_pending() end
+  end))
+end
+
+---Sends the filepath, position and optional unsaved content to the server.
 ---@param filepath string The filename with the full path.
 ---@param position? integer The scroll position for the preview.
-function M.send_file(filepath, position)
-  position = position or -1
-  local json = '\'{ "preview": { "filepath": "' .. filepath .. '", "position": ' .. position .. " } }'"
-  local cmd = commands.put_file .. ' -H "Content-Type: application/json"' .. ' -d ' .. json
-  exec_command(cmd)
+---@param content? string The current buffer text.
+function M.send_file(filepath, position, content)
+  pending = { preview = { filepath = filepath, position = position or -1, content = content } }
+  if not sending then send_pending() end
 end
 
 ---Sends a notification to the server to initiate

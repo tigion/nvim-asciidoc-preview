@@ -10,7 +10,7 @@ M.NOTIFIES = { PAGE = 'page' } -- Preview notification areas
 ---@enum positions
 M.POSITIONS = { CURRENT = 'current', START = 'start', SYNC = 'sync' } -- Preview positions
 ---@enum refreshes
-M.REFRESHES = { SAVE = 'save' } -- Preview refresh events
+M.REFRESHES = { SAVE = 'save', LIVE = 'live' } -- Preview refresh events
 
 ---@class asciidoc-preview.ConfigServer
 ---@field converter? converters
@@ -58,7 +58,7 @@ local defaults = {
 
     -- Determines when the preview website should be refreshed.
     -- `save` - Only when file is saved
-    -- `live` - On content change -- TODO: not yet implemented (limit requests per time)
+    -- `live` - On content change (debounced before sending the unsaved buffer)
     refresh = 'save', ---@type refreshes
 
     -- Use Asciidoctor configuration files (.asciidoctorconfig or .asciidoctorconfig.adoc).
@@ -110,8 +110,6 @@ M.commands = {
   -- stylua: ignore start
   post_stop        = ('%s %s%s'):format('curl -s -X POST', M.server.url, '/api/actions/stop'),
   get_hi           = ('%s %s%s'):format('curl -s -X GET' , M.server.url, '/api/hi'),
-  put_file         = ('%s %s%s'):format('curl -s -X PUT' , M.server.url, '/api/preview'),
-  put_options      = ('%s %s%s'):format('curl -s -X PUT' , M.server.url, '/api/options'),
   post_notify_page = ('%s %s%s'):format('curl -s -X POST', M.server.url, '/api/actions/notify?type=page'),
   post_notify_body = ('%s %s%s'):format('curl -s -X POST', M.server.url, '/api/actions/notify?type=content'),
   -- stylua: ignore end
@@ -147,8 +145,6 @@ function M.setup(opts)
   -- stylua: ignore start
   M.commands.post_stop        = ('%s %s%s'):format('curl -s -X POST', M.server.url, '/api/actions/stop')
   M.commands.get_hi           = ('%s %s%s'):format('curl -s -X GET' , M.server.url, '/api/hi')
-  M.commands.put_file         = ('%s %s%s'):format('curl -s -X PUT' , M.server.url, '/api/preview')
-  M.commands.put_options      = ('%s %s%s'):format('curl -s -X PUT' , M.server.url, '/api/options')
   M.commands.post_notify_page = ('%s %s%s'):format('curl -s -X POST', M.server.url, '/api/actions/notify?type=page')
   M.commands.post_notify_body = ('%s %s%s'):format('curl -s -X POST', M.server.url, '/api/actions/notify?type=content')
   -- stylua: ignore end

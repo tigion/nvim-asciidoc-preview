@@ -1,5 +1,6 @@
 // subscribe on server
-const es = new EventSource("/api/actions/subscribe");
+const revision = document.currentScript.dataset.revision;
+const es = new EventSource(`/api/actions/subscribe?revision=${revision}`);
 
 // receive server event for page reload
 es.onmessage = (e) => {
