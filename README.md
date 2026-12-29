@@ -28,8 +28,8 @@ twice (plugin and server). Helpful tips are welcome.
   file is shown in the web browser.
 - The preview is updated every time the AsciiDoc file is saved or a new
   AsciiDoc file is opened.
-  - Updating the preview while typing is currently not supported.
-    A workaround is in the [FAQ](#faq-live-preview).
+  - Optionally, [update the preview while typing](#faq-live-preview)
+    without saving the file.
 - When exiting Neovim, no open Asciidoc files exists or using the
   `:AsciiDocPreviewStop` command, the preview server is terminated in the
   background.
@@ -187,6 +187,11 @@ Currently available settings for the user:
     --             => inaccurate, because very content dependent
     position = 'current',
 
+    -- Determines when the preview website should be refreshed.
+    -- `save` - When the file is saved
+    -- `live` - Also after a one-second pause in typing
+    refresh = 'save',
+
     -- Use Asciidoctor configuration files (.asciidoctorconfig or .asciidoctorconfig.adoc).
     -- The nearest configurations win over the farther ones.
     -- This option is only relevant if the server converter is set to `js`.
@@ -228,9 +233,25 @@ vim.keymap.set('n', '<Leader>cp', ':AsciiDocPreview<CR>', { desc = 'Preview Asci
 [auto-save.nvim]: https://github.com/okuuva/auto-save.nvim
 [autosave.nvim]: https://github.com/brianhuster/autosave.nvim
 
-The plugin itself does currently not support this. However, you can use an
-extra plugin for automatic saving like [auto-save.nvim] or [autosave.nvim] to
-automatically save the AsciiDoc document after every change. Thanks to
+Set `preview.refresh` to `'live'` before starting the preview:
+
+```lua
+require('asciidoc-preview').setup({
+  preview = { refresh = 'live' },
+})
+```
+
+After a one-second pause in typing, the plugin sends the unsaved text of
+the current named AsciiDoc buffer to the preview server. It leaves the file
+on disk untouched. Both converters resolve relative includes from the
+document's directory. Included files are still read from disk.
+
+Each update reloads the page. For large documents, slow conversions or
+when you prefer to keep unsaved text out of the preview, use the default
+`refresh = 'save'`. Live requests are limited to 10 MiB including JSON encoding.
+
+If you also want to save the file automatically, you can use an extra
+plugin like [auto-save.nvim] or [autosave.nvim]. Thanks to
 [brianhuster](https://github.com/tigion/nvim-asciidoc-preview/issues/6#issuecomment-2370163011)
 for the idea.
 

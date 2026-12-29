@@ -24,6 +24,8 @@ exports.page = async (_req, res) => {
       data.preview.filepath,
       data.config.cachedir,
       data.config.useAsciidoctorConfigs,
+      data.preview.content,
+      data.preview.revision,
     );
     res.send(html);
   } else {

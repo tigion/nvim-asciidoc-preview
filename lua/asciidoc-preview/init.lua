@@ -6,23 +6,44 @@ local util = require('asciidoc-preview.util')
 ---@class asciidoc-preview
 local M = {}
 
+local preview_group
+local refresh_timer
+
+local function cancel_refresh()
+  if refresh_timer and not refresh_timer:is_closing() then refresh_timer:close() end
+  refresh_timer = nil
+end
+
+-- Wait for a pause in typing before reading the buffer and reloading the page.
+local function schedule_refresh(event)
+  cancel_refresh()
+  local timer
+  timer = vim.defer_fn(function()
+    if timer ~= refresh_timer then return end
+    refresh_timer = nil
+    if event.buf == vim.api.nvim_get_current_buf() then M.send_file_to_server() end
+  end, 1000)
+  refresh_timer = timer
+end
+
 ---Adds the autocommand event handlers to stop or refresh the preview.
 -- - https://neovim.io/doc/user/autocmd.html#autocmd-events
 local function create_auto_commands()
   local augroup = vim.api.nvim_create_augroup
   local autocmd = vim.api.nvim_create_autocmd
-  local my_augroup = augroup(vim.g.tigion_asciidocPreview_augroupName, { clear = false })
+  preview_group = augroup(vim.g.tigion_asciidocPreview_augroupName .. 'Server', { clear = true })
+  local pattern = { '*.asc', '*.adoc', '*.asciidoc' }
 
   -- Stops the preview when exiting Neovim.
   autocmd('VimLeavePre', {
-    group = my_augroup,
+    group = preview_group,
     callback = function() require('asciidoc-preview').stop_server() end,
   })
 
   -- Stops the preview when no other AsciiDoc buffers exists.
   autocmd('BufUnload', {
-    pattern = { '*.asc', '*.adoc', '*.asciidoc' },
-    group = my_augroup,
+    pattern = pattern,
+    group = preview_group,
     callback = function()
       if not util.other_asciidoc_buffers_exists() then require('asciidoc-preview').stop_server() end
     end,
@@ -32,22 +53,29 @@ local function create_auto_commands()
   --
   -- NOTE: In some cases `BufEnter` does not fire, so we use also `WinEnter`
   --
-  -- TODO: TextChanged, TextChangedI
-  --       - laggy: Needs time framed and to send the unsaved buffer content.
-  --
   autocmd({ 'BufEnter', 'WinEnter', 'BufWritePost' }, {
-    pattern = { '*.asc', '*.adoc', '*.asciidoc' },
-    --buffer = 0, -- 0 = current buffer number
-    group = my_augroup,
-    callback = function()
-      require('asciidoc-preview').send_file_to_server()
-      require('asciidoc-preview').notify_server()
+    pattern = pattern,
+    group = preview_group,
+    callback = function(event)
+      if event.buf == vim.api.nvim_get_current_buf() then M.send_file_to_server() end
     end,
   })
+
+  if config.options.preview.refresh == config.REFRESHES.LIVE then
+    autocmd({ 'TextChanged', 'TextChangedI', 'TextChangedP' }, {
+      pattern = pattern,
+      group = preview_group,
+      callback = schedule_refresh,
+    })
+    autocmd('BufLeave', { pattern = pattern, group = preview_group, callback = cancel_refresh })
+  end
 end
 
 ---Removes all added autocommand event handlers.
-local function clear_auto_commands() vim.api.nvim_clear_autocmds({ group = vim.g.tigion_asciidocPreview_augroupName }) end
+local function clear_auto_commands()
+  cancel_refresh()
+  if preview_group then vim.api.nvim_clear_autocmds({ group = preview_group }) end
+end
 
 ---Creates the additional buffer-local user commands to interact
 ---with the running preview in the current or given buffer.
@@ -121,8 +149,9 @@ function M.stop_server()
   delete_user_commands_all()
 end
 
----Sends a file path and the preview position to the server.
+---Sends the path, position and, for live previews, any unsaved text.
 function M.send_file_to_server()
+  cancel_refresh()
   local filepath = vim.fn.expand('%:p') -- The file in the editor with full path.
   local preview_position = -1 -- The current scroll position.
   if config.options.preview.position == config.POSITIONS.START then
@@ -130,12 +159,19 @@ function M.send_file_to_server()
   elseif config.options.preview.position == config.POSITIONS.SYNC then
     preview_position = util.get_current_line_position_in_percent() -- The same (similar) position as in Neovim.
   end
-  server.send_file(filepath, preview_position)
+  local content
+  local live = config.options.preview.refresh == config.REFRESHES.LIVE
+  if live and (vim.bo.modified or vim.fn.filereadable(filepath) == 0) then
+    content = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), '\n')
+  end
+  server.send_file(filepath, preview_position, content)
 end
 
 ---Sends a notification to the server to refresh the preview page.
 function M.notify_server()
-  if config.options.preview.notify == config.NOTIFIES.PAGE then
+  if config.options.preview.refresh == config.REFRESHES.LIVE then
+    M.send_file_to_server()
+  elseif config.options.preview.notify == config.NOTIFIES.PAGE then
     server.send_page_notify() -- notify page
   else
     server.send_content_notify() -- notify content

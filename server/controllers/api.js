@@ -72,40 +72,28 @@ exports.getPreview = (req, res) => {
 
 // receive preview
 exports.setPreview = (req, res) => {
-  // get received data
-  const newFilepath = req.body.preview.filepath;
-  const newPosition = req.body.preview.position;
-  console.log("DEBUG: " + newFilepath + " - " + newPosition);
-
-  // handle received file
-  if (helper.isValidFile(newFilepath, data.config.asciidoc.extensions)) {
-    console.log(`API: Receiving valid file '${newFilepath}'`);
-
-    // set update or create state
-    if (data.preview.filepath) {
-      res.status(204); // No Content (200, 204)
-    } else {
-      res.status(201); // Created (201)
-    }
-
-    // set only if it is a new file or position
-    if (
-      newFilepath != data.preview.filepath ||
-      newPosition != data.preview.position
-    ) {
-      data.preview.filepath = newFilepath;
-      data.preview.position = newPosition;
-      exports.notifyClientsToUpdate();
-    }
-
-    //res.send('Valid file')
-    res.end();
-  } else {
-    console.log(`API: Receiving not valid file '${newFilepath}'`);
-    res.status(400); // Bad Request
-    //res.send('No valid file')
-    res.end();
+  const { filepath, position, content } = req.body?.preview ?? {};
+  const { extensions } = data.config.asciidoc;
+  // A named buffer may not exist on disk until its first save.
+  if (
+    typeof filepath !== "string" ||
+    !helper.isFileExtension(filepath, extensions) ||
+    (content === undefined
+      ? !helper.isReadableFile(filepath)
+      : !data.config.live || typeof content !== "string")
+  ) {
+    res.status(400);
+    return res.end();
   }
+
+  res.status(data.preview.filepath ? 204 : 201);
+  data.preview.filepath = filepath;
+  data.preview.position = position;
+  data.preview.content = content;
+  data.preview.revision++;
+  // The text may have changed even if the path and position are the same.
+  exports.notifyClientsToUpdate();
+  res.end();
 };
 
 // send hi message
@@ -133,12 +121,16 @@ exports.subscribe = (req, res) => {
   const newClient = { id: clientId, response: res };
   data.clients.push(newClient);
   res.write("you are subscribed\n");
+  // A slow conversion can finish after the next edit was already sent.
+  if (Number(req.query?.revision) < data.preview.revision) {
+    res.write(`data: ${data.preview.position}\n\n`);
+  }
   console.log(`Server: Client '${clientId}' registered`);
 
   // listen for client 'close' requests
   req.on("close", () => {
     console.log(`Server: Client '${clientId}' connection closed`);
-    data.clients = data.clients.filter((client) => client.id !== clientId);
+    data.clients = data.clients.filter((client) => client !== newClient);
   });
 };
 

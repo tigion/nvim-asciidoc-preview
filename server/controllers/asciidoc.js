@@ -6,9 +6,6 @@ const path = require("path");
 const asciidoctor = require("asciidoctor");
 const kroki = require("asciidoctor-kroki");
 
-// set reload script
-const reloadScript = '<script src="script.js"></script>';
-
 // Collect .asciidoctorconfig content by walking up from the file's directory.
 // Configs are collected root-first so that closer configs override parent ones
 // (Asciidoctor's last-attribute-wins behavior).
@@ -32,7 +29,12 @@ function loadAsciidoctorConfigHeaders(file) {
 }
 
 // convert with Asciidoctor.js
-async function convertWithAsciidoctorJs(file, useAsciidoctorConfigs) {
+async function convertWithAsciidoctorJs(
+  file,
+  useAsciidoctorConfigs,
+  content,
+  reloadScript,
+) {
   // Create a new extension registry.
   const registry = asciidoctor.Extensions.create();
 
@@ -46,8 +48,8 @@ async function convertWithAsciidoctorJs(file, useAsciidoctorConfigs) {
     this.process(() => reloadScript);
   });
 
-  // Read file content.
-  let content = fs.readFileSync(file, "utf8");
+  // An empty buffer is different from an omitted buffer.
+  content ??= fs.readFileSync(file, "utf8");
 
   // Prepend config headers (if present and enabled).
   if (useAsciidoctorConfigs) {
@@ -74,37 +76,36 @@ async function convertWithAsciidoctorJs(file, useAsciidoctorConfigs) {
 }
 
 // convert with local installed Asciidoctor tools
-function convertWithAsciidoctorCmd(file, cacheDir) {
-  // -a ... set document attributes (overwrites source attributes)
-  //        - webfonts ... use webfonts
-  //        - toc=auto ... theme of content
-  //        - data-uri ... embed images as base64
-  // -e ... for embedded documents
-  // -o ... output target (`-` stdout)
-  const attributes = "-a toc=auto -a data-uri";
-  const resources = "-r asciidoctor-diagram";
-  let cmd = "asciidoctor";
-  cmd = `${cmd} ${resources} ${attributes} -o - "${file}"`;
+function convertWithAsciidoctorCmd(file, cacheDir, content, reloadScript) {
+  const args = [
+    "-r",
+    "asciidoctor-diagram",
+    "-a",
+    "toc=auto",
+    "-a",
+    "data-uri",
+    "-o",
+    "-",
+  ];
+  if (content === undefined) {
+    args.push(path.resolve(file));
+  } else {
+    // Preserve relative includes and images when reading the buffer from stdin.
+    args.push("-B", path.dirname(path.resolve(file)), "-");
+  }
 
-  // set command to run asciidoctor in cache directory
-  cmd = `mkdir -p "${cacheDir}" && cd "${cacheDir}" && ${cmd}`;
-  // console.log("DEBUG: " + cmd);
-
-  // FIX: Handle build artefacts?!
-  //      - Remove all generated files (content of build folder)
-  //      - Generate on source file path
-  //      - Generate on ~/.local/state/nvim/asciidoctor-preview
-  //
-  // convert mit Asciidoctor command
   const childProcess = require("child_process");
-  const maxBuffer = 1024 * 1024 * 100;
-  // const maxBuffer = undefined;
   let stdout;
   try {
-    stdout = childProcess.execSync(cmd, { maxBuffer: maxBuffer });
+    fs.mkdirSync(cacheDir, { recursive: true });
+    stdout = childProcess.execFileSync("asciidoctor", args, {
+      cwd: cacheDir,
+      input: content,
+      maxBuffer: 1024 * 1024 * 100,
+    });
   } catch (error) {
     console.log("ERROR: " + error);
-    return "<p>An error occurred while creating the preview.</p>";
+    return "<p>An error occurred while creating the preview.</p>" + reloadScript;
   }
 
   // check if stdout is null
@@ -124,12 +125,20 @@ async function convertAsciidocToHtml(
   file,
   cacheDir,
   useAsciidoctorConfigs,
+  content,
+  revision = 0,
 ) {
+  const reloadScript = `<script src="script.js" data-revision="${revision}"></script>`;
   switch (processor) {
     case "js":
-      return await convertWithAsciidoctorJs(file, useAsciidoctorConfigs);
+      return await convertWithAsciidoctorJs(
+        file,
+        useAsciidoctorConfigs,
+        content,
+        reloadScript,
+      );
     case "cmd":
-      return convertWithAsciidoctorCmd(file, cacheDir);
+      return convertWithAsciidoctorCmd(file, cacheDir, content, reloadScript);
     default:
       return "<p>Error: Invalid converter!</p>";
   }
